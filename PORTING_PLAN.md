@@ -1,41 +1,42 @@
 # Litematica pour Sunrise : plan de portage
 
-Objectif : reproduire Litematica (maruohon/litematica) pour Sunrise, avec la parité maximale des fonctions.
+Objectif : reproduire Litematica (maruohon/litematica) pour Sunrise, avec la parité maximale des fonctions. Inventaire des fonctions de Litematica : voir `FEATURES.md`.
 
-## Constat sur Sunrise (lu dans la doc officielle, 2026-12-08)
+## Ce que Sunrise offre aux mods natifs (vérifié dans `sunrise-org/sunrise`, 2026-12-08)
 
-- Les mods Java (Fabric/Forge/NeoForge) ne tournent pas sur Sunrise : il faut une réécriture en Rust.
-- Un mod natif (`.smod`) est un crate Rust qui utilise `sunrise-mod-api` (`mod_api`) : hooks sur le trait `Hooks`, `Part`, attachments, `ClientHost` / `ServerHost`. Outil : `cargo sunrise-mod new|check|build|run`.
-- L'API des mods natifs est marquée **expérimentale**. Sa référence complète est la rustdoc de `sunrise-mod-api` (`cargo doc -p sunrise-mod-api --no-deps --open` depuis un checkout de Sunrise).
-- Hooks et méthodes client déjà vus dans la doc : `block_highlight`, `add_section_geometry`, `ClientHost::set_block_extra_models`, `client_block_changed`, `client_chunk_load`, `client_pick`, `command`, `client_chat`, `observed_screen_id()`, `input_options()`.
-- Les hooks de rendu n'ont **pas de host** : un mod ne peut pas y lire ni modifier l'état du jeu directement.
-- Les écrans, le HUD et les touches vanilla ont des pages de guide, mais leur détail n'a pas pu être lu pour l'instant.
+Les mods Java (Fabric/Forge/NeoForge) ne tournent pas sur Sunrise : un mod natif est un crate Rust qui utilise `sunrise-mod-api`, livré en `.smod`. L'API est marquée expérimentale. Les contrats détaillés sont dans la rustdoc de `crates/sunrise-mod-vocab/src/`.
 
-## Correspondance Litematica → Sunrise (à valider avec la rustdoc)
-
-| Fonction Litematica | Appui possible dans Sunrise | État |
+| Besoin de Litematica | API Sunrise trouvée dans le code | Source |
 |---|---|---|
-| Lire/écrire `.litematic`, `.schematic`, `.nbt` | Aucun : Rust pur (`litematica-core`) | `.litematic` fait |
-| Placements, sous-régions, rotation, miroir | Rust pur | à faire |
-| Overlay fantôme du schéma | `add_section_geometry` ou `set_block_extra_models` | à vérifier |
-| Contours, boîtes de sélection | `block_highlight` ou géométrie de section | à vérifier |
-| Vérificateur (blocs manquants/faux/en trop) | `client_block_changed`, lecture client des blocs | à vérifier |
-| Interface (menus, listes, boutons) | API d'écrans/HUD | à lire |
-| Raccourcis clavier configurables | API de touches | à lire |
-| Outils créatifs (coller, remplir, cloner, supprimer) | `ServerHost` en solo, commandes | à vérifier |
-| Mode Easy Place / Impression | `client_pick`, interactions client | à vérifier |
-| Configuration | Fichiers de config du mod | à lire |
+| Écrans propres au mod | `ClientHost::mod_screen_open(mod_id)`, réponse `ScreenOpening::ModScreen` au hook `screen_opening` | `host/screens.rs`, `hooks/screen_opening.rs` |
+| Boutons, champs de texte, widgets sur mesure | `ScreenWidgets::add_widget`, types `Button`, `TextField`, trait `ScreenWidget` | `client/widgets.rs` |
+| Raccourcis configurables | `Registrar::register_key_mapping` (dans Contrôles), `is_down`, `consume_click`, `set_binding` | `docs/modding/src/how-to/client/input.md` |
+| Info HUD, liste de matériaux à l'écran | `Hooks::register_gui_layers`, `DrawContext` (`fill`, `text`, `sprite`, `item_stack`) | `how-to/client/hud-drawing.md` |
+| Contours, boîtes de sélection, surcouches du vérificateur | `submit_custom_geometry` + `WorldDrawContext::lines` / `quads` | `hooks/submit_custom_geometry.rs`, `host/draw.rs` |
+| Rendu fantôme du schéma | `WorldDrawContext::draw_instance_group` / `draw_model_instances`, pipelines de rendu personnalisés (shaders GLSL), `ClientHost::set_block_extra_models` | `how-to/client/model-drawing.md`, `render-pipelines.md` |
+| Masquer le terrain réel (couches) | `section_visibility`, `block_render_visibility` | `how-to/client/section-visibility.md` |
+| Suivre les changements de blocs côté client | `client_block_changed`, `client_chunk_load` / `client_chunk_unload` | doc de référence des hooks |
+| Commandes et chat | hook `command`, `client_chat`, services de commandes | doc de référence des hooks |
+| Pick block, visée | `client_pick`, `client_attack_target`, touches vanilla simulables (`VanillaKeyMappingRef`) | `how-to/client/input.md` |
+| Outils d'édition (coller, remplir, déplacer, supprimer) | `ServerHost::set_block` en solo / serveur local, commandes en multijoueur | `world/types.rs` (à confirmer pour le client distant) |
+| Fichiers de schémas, configuration | Rust standard (`std::fs`) | à confirmer : accès au système de fichiers depuis un mod natif |
+
+## Points encore à confirmer dans le code
+
+- Lecture d'un bloc du monde réel depuis un hook client (position quelconque, chunks déjà reçus), indispensable au vérificateur.
+- Écriture de blocs depuis un mod client sur un serveur distant (Litematica passe par des commandes ou l'« Easy Place »).
+- Accès aux fichiers du disque et dossier de configuration d'un mod natif.
+- Performance du rendu fantôme sur de grands schémas (groupes d'instances retenus).
 
 ## Étapes
 
 1. **Noyau du format** (`crates/litematica-core`) : NBT, lecture/écriture `.litematic`, accès aux blocs, tests. **Fait.**
-2. Lire la rustdoc de `sunrise-mod-api` et compléter le tableau ci-dessus.
-3. Placements et transformations (rotation, miroir, sous-régions) dans le noyau.
-4. Crate du mod natif : manifeste `sunrise-mod.toml`, hooks, premier overlay.
-5. Interface et raccourcis.
-6. Vérificateur, outils d'édition, impression.
-7. Formats d'import supplémentaires (Sponge, vanilla `.nbt`, WorldEdit).
+2. Noyau : placements (position, rotation, miroir), sous-régions, grille, liste de matériaux, vérificateur (comparaison schéma/monde), autres formats (Sponge, vanilla `.nbt`, Schematica).
+3. Crate du mod natif (`cargo sunrise-mod new litematica --template native`) : manifeste `sunrise-mod.toml`, hooks, premier overlay (contours de placement).
+4. Rendu fantôme du schéma et overlays de différences.
+5. Écrans, widgets et raccourcis (équivalent des briques malilib utilisées par Litematica).
+6. Outils d'édition, collage, impression (Easy Place).
 
 ## Licence
 
-Litematica est sous LGPL-3.0. Un port qui reprend sa conception ou son code est une œuvre dérivée : le dépôt est donc en `LGPL-3.0-only` (voir `Cargo.toml`). Le fichier `LICENSE` complet reste à ajouter, et les mentions de l'auteur d'origine (maruohon) à conserver.
+Litematica est sous LGPL-3.0. Un port qui reprend sa conception ou son code est une œuvre dérivée : le dépôt est donc en `LGPL-3.0-only` (voir `Cargo.toml`). Le fichier `LICENSE` complet reste à ajouter, et les mentions de l'auteur d'origine (maruohon) sont à conserver.
