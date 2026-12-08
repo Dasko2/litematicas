@@ -1,0 +1,9 @@
+[workspace]
+resolver = "2"
+members = ["crates/litematica-core"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "LGPL-3.0-only"
+repository = "https://github.com/Dasko2/litematicas"

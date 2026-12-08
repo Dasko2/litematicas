@@ -1,0 +1,10 @@
+[package]
+name = "litematica-core"
+description = "Format .litematic (NBT + blocs empaquetés) : lecture, écriture, accès aux blocs. Indépendant de l'API Sunrise."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+flate2 = "1"
