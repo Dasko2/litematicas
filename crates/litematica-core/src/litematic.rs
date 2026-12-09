@@ -59,6 +59,24 @@ impl BlockState {
             "minecraft:air" | "minecraft:cave_air" | "minecraft:void_air"
         )
     }
+
+    /// Valeur d'une propriété, si présente.
+    pub fn property(&self, key: &str) -> Option<&str> {
+        self.properties.iter().find(|(k, _)| k == key).map(|(_, v)| v.as_str())
+    }
+
+    /// Même bloc avec les propriétés triées par nom (forme canonique).
+    pub fn normalized(mut self) -> Self {
+        self.properties.sort();
+        self
+    }
+
+    /// Égalité indépendante de l'ordre des propriétés (l'ordre varie selon les fichiers).
+    pub fn same_state(&self, other: &BlockState) -> bool {
+        self.name == other.name
+            && self.properties.len() == other.properties.len()
+            && self.clone().normalized().properties == other.clone().normalized().properties
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]

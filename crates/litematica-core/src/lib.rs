@@ -2,8 +2,16 @@
 
 pub mod litematic;
 pub mod nbt;
+pub mod placement;
+pub mod position;
+pub mod transform;
 
 pub use litematic::{BlockState, Litematic, LitematicError, Metadata, Region};
+pub use placement::{
+    BasePlacement, EnabledCondition, PlacedSchematic, SchematicPlacement, SubRegionPlacement,
+};
+pub use position::{IntBox, Pos};
+pub use transform::{Mirror, Rotation, Transform};
 
 #[cfg(test)]
 mod tests {
