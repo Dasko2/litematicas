@@ -1,6 +1,7 @@
 //! Noyau de Litematica pour Sunrise : format de fichier, indépendant de l'API de mods.
 
 pub mod formats;
+pub mod config;
 pub mod ghost;
 pub mod litematic;
 pub mod materials;
@@ -8,6 +9,7 @@ pub mod nbt;
 pub mod overlay;
 pub mod placement;
 pub mod position;
+pub mod selection;
 pub mod transform;
 pub mod verifier;
 

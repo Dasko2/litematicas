@@ -58,3 +58,7 @@ Ce code a été écrit d'après la documentation et les sources de Sunrise, mais
 ### Autres formats (fait, testé)
 
 `litematica-core::formats` lit la structure vanilla (`.nbt`) et Sponge v2/v3 (`.schem`) et les convertit en `Litematic` à une région ; `/litematica load` essaie `.litematic`, `.schem` puis `.nbt`. Non fait : format Schematica (`.schematic`, anciens identifiants numériques, demande une table de conversion) et écriture Sponge/vanilla.
+
+### Sélection, capture et options (fait côté noyau ; branchement non compilé)
+
+`selection` : `AreaSelection` (mode simple ou expert, boîtes nommées, origine, déplacement) et `capture` d'un schéma depuis le monde (position des régions relative à l'origine ; tile entities et entités non capturées, un client n'en reçoit pas les données complètes). `config` : options `clé=valeur` dans `config/litematica/litematica.cfg`. Commandes du mod : `/litematica pos1`, `pos2`, `capture <nom>`. Les écrans, raccourcis clavier et menus de configuration de malilib ne sont pas portés.

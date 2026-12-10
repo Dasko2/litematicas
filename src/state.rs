@@ -1,6 +1,8 @@
 //! État du mod : schémas chargés et leurs placements. Aucune dépendance au jeu, donc testable.
 use std::path::Path;
 
+use litematica_core::config::Config;
+use litematica_core::selection::{AreaSelection, SelectionMode};
 use litematica_core::formats::{SchematicFormat, read_any};
 use litematica_core::ghost::{GhostBatch, build_batches};
 use litematica_core::overlay::box_edges;
@@ -29,12 +31,27 @@ pub struct State<M> {
     pub dimension: Option<String>,
     /// Vérificateur du premier placement (pour l'instant un seul à la fois).
     pub verifier: Option<SchematicVerifier>,
+    pub selection: AreaSelection,
+    pub config: Config,
+    config_loaded: bool,
 }
 
 impl<M> Default for State<M> {
     fn default() -> Self {
-        Self { placements: Vec::new(), dimension: None, verifier: None }
+        Self {
+            placements: Vec::new(),
+            dimension: None,
+            verifier: None,
+            selection: AreaSelection::new("Selection", SelectionMode::Simple),
+            config: Config::default(),
+            config_loaded: false,
+        }
     }
+}
+
+/// Fichier des options : `<config>/litematica/litematica.cfg`.
+pub fn config_path(config_dir: &Path) -> std::path::PathBuf {
+    config_dir.join("litematica").join("litematica.cfg")
 }
 
 /// Couleurs ARGB des catégories d'erreur (`Configs.Colors`).
@@ -48,8 +65,7 @@ pub fn result_color(t: VerifierResultType) -> u32 {
     }
 }
 
-/// Nombre maximal de positions erronées dessinées à la fois (`MAX_RENDERED_POSITIONS`-like).
-pub const MAX_VERIFIER_OVERLAY: usize = 1000;
+
 
 /// Dossier des schémas : `<config>/litematica/schematics/`.
 pub fn schematics_dir(config_dir: &Path) -> std::path::PathBuf {
@@ -102,10 +118,30 @@ pub fn load_into<M: Copy>(
 const COLOR_BOX: u32 = 0xFF00_FFFF;
 
 impl<M> State<M> {
+    /// Charge les options au premier appel (le dossier de configuration n'est connu que d'un hôte).
+    pub fn ensure_config(&mut self, config_dir: &Path) {
+        if !self.config_loaded {
+            self.config = Config::load(&config_path(config_dir));
+            self.config_loaded = true;
+        }
+    }
+
+    /// Pose un coin de la boîte sélectionnée ; `corner` vaut 1 ou 2.
+    pub fn set_selection_corner(&mut self, corner: u8, pos: [i32; 3]) -> Result<(), String> {
+        let idx = self.selection.selected_index().ok_or("aucune boîte sélectionnée")?;
+        if self.selection.set_corner(idx, corner, pos) {
+            Ok(())
+        } else {
+            Err("coin invalide".into())
+        }
+    }
+
     /// Démarre un vérificateur sur le premier placement.
     pub fn start_verifier(&mut self) -> Result<(), String> {
         let l = self.placements.first().ok_or("aucun placement chargé")?;
         let mut v = SchematicVerifier::new(&l.placement.base.name);
+        v.ignore_existing_fluids = self.config.ignore_existing_fluids;
+        v.require_adjacent_chunks = self.config.require_adjacent_chunks;
         v.start(&l.placed, None);
         for t in [VerifierResultType::Missing, VerifierResultType::WrongBlock, VerifierResultType::WrongState] {
             v.toggle_type_selected(t);
@@ -127,7 +163,7 @@ impl<M> State<M> {
         let Some(v) = self.verifier.as_mut() else { return Vec::new() };
         let r = [reference[0].floor() as i32, reference[1].floor() as i32, reference[2].floor() as i32];
         let mut out = Vec::new();
-        for pp in v.closest_selected_positions(r, MAX_VERIFIER_OVERLAY) {
+        for pp in v.closest_selected_positions(r, self.config.max_verifier_overlay) {
             let b = litematica_core::IntBox { min: pp.pos, max: pp.pos };
             let c = result_color(pp.pair.result);
             out.extend(box_edges(&b, 0.002).into_iter().map(|(a, e)| (a, e, c)));
@@ -152,6 +188,14 @@ impl<M> State<M> {
     /// Segments (départ, arrivée, couleur ARGB) de tous les contours de sous-régions.
     pub fn outline_segments(&self) -> Vec<([f64; 3], [f64; 3], u32)> {
         let mut out = Vec::new();
+        if self.config.render_selection_boxes {
+            for b in self.selection.all_bounds() {
+                out.extend(box_edges(&b, 0.002).into_iter().map(|(a, c)| (a, c, 0xFFFF_FF00)));
+            }
+        }
+        if !self.config.render_placement_boxes {
+            return out;
+        }
         for l in &self.placements {
             for (_, b) in l.placement.sub_region_boxes(&l.schematic, EnabledCondition::Enabled) {
                 out.extend(box_edges(&b, 0.001).into_iter().map(|(a, c)| (a, c, COLOR_BOX)));
@@ -182,6 +226,43 @@ mod tests {
     }
 
     #[test]
+    fn selection_corners_and_outline() {
+        let mut s = State::<u8>::default();
+        assert!(s.set_selection_corner(3, [0; 3]).is_err());
+        s.set_selection_corner(1, [0, 0, 0]).unwrap();
+        assert!(s.outline_segments().is_empty()); // un seul coin : pas de boîte
+        s.set_selection_corner(2, [1, 1, 1]).unwrap();
+        assert_eq!(s.outline_segments().len(), 12);
+        s.config.render_selection_boxes = false;
+        assert!(s.outline_segments().is_empty());
+    }
+
+    #[test]
+    fn capture_to_file_rejects_bad_names_and_empty_selection() {
+        let sel = AreaSelection::new("s", SelectionMode::Simple);
+        struct W;
+        impl WorldView for W {
+            fn block_at(&self, _: [i32; 3]) -> Option<BlockState> {
+                Some(BlockState::new("minecraft:stone"))
+            }
+            fn is_chunk_loaded(&self, _: litematica_core::position::ChunkPos) -> bool {
+                true
+            }
+        }
+        assert!(capture_to_file(&sel, &W, Path::new("/nonexistent"), "../x").is_err());
+        assert!(capture_to_file(&sel, &W, Path::new("/nonexistent"), "ok").unwrap_err().contains("pos1"));
+        let mut sel = sel;
+        sel.set_corner(0, 1, [0; 3]);
+        sel.set_corner(0, 2, [1, 0, 0]);
+        let dir = std::env::temp_dir().join(format!("litematica-test-{}", std::process::id()));
+        let msg = capture_to_file(&sel, &W, &dir, "tour").unwrap();
+        assert!(msg.contains("2 blocs"));
+        let back = Litematic::read_file(schematics_dir(&dir).join("tour.litematic")).unwrap();
+        assert_eq!(back.regions[0].block(1, 0, 0).unwrap().name, "minecraft:stone");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn verifier_needs_a_placement() {
         let mut s = State::<u8>::default();
         assert!(s.start_verifier().is_err());
@@ -192,4 +273,29 @@ mod tests {
     fn empty_state_draws_nothing() {
         assert!(State::<u8>::default().outline_segments().is_empty());
     }
+}
+
+/// Capture la sélection et l'enregistre en `.litematic` dans le dossier des schémas.
+pub fn capture_to_file(
+    selection: &AreaSelection,
+    world: &dyn WorldView,
+    config_dir: &Path,
+    name: &str,
+) -> Result<String, String> {
+    if !valid_name(name) {
+        return Err(format!("nom de schéma invalide : {name}"));
+    }
+    let (schem, report) = selection
+        .capture(world, name, "")
+        .ok_or("sélection vide : posez les deux coins avec /litematica pos1 et pos2")?;
+    let dir = schematics_dir(config_dir);
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let path = dir.join(format!("{name}.litematic"));
+    schem.write_file(&path).map_err(|e| format!("écriture de {} : {e}", path.display()))?;
+    let missing = if report.missing > 0 {
+        format!(" ; {} blocs ignorés (chunks non chargés)", report.missing)
+    } else {
+        String::new()
+    };
+    Ok(format!("{name}.litematic enregistré ({} blocs{missing})", report.blocks))
 }

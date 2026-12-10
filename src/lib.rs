@@ -15,9 +15,6 @@ use litematica_core::verifier::WorldView;
 use litematica_core::BlockState;
 use state::{State, load_into};
 
-/// Opacité du fantôme (alpha de la couleur de tracé, 0xAARRGGBB).
-const GHOST_COLOR: u32 = 0x99FF_FFFF;
-
 /// Convertit un état du jeu en état du noyau (nom + propriétés triées).
 fn to_core_state(meta: &dyn BlockMetadata, state: GameState) -> Option<BlockState> {
     let mut out = BlockState::new(meta.name(state.block()).ok()?);
@@ -68,7 +65,7 @@ fn resolve_model(
 }
 
 /// Les modèles sont périmés après un rechargement des ressources : on les résout de nouveau.
-fn instances(batch: &litematica_core::ghost::GhostBatch<ModelRef>) -> Vec<ModelInstance> {
+fn instances(batch: &litematica_core::ghost::GhostBatch<ModelRef>, color: u32) -> Vec<ModelInstance> {
     batch
         .positions
         .iter()
@@ -80,7 +77,7 @@ fn instances(batch: &litematica_core::ghost::GhostBatch<ModelRef>) -> Vec<ModelI
                 LightCoords::FULL_BRIGHT,
                 mod_api::Overlay::NONE,
             )
-            .with_color(GHOST_COLOR)
+            .with_color(color)
         })
         .collect()
 }
@@ -111,6 +108,7 @@ impl Hooks for Mod {
                     let meta = host.block_states();
                     let assets = host.render_assets();
                     let mut guard = st.lock().ok()?;
+                    guard.ensure_config(&dir);
                     load_into(&mut guard, |s| resolve_model(&meta, assets, s), &dir, name, origin)
                 };
                 match resolved {
@@ -157,6 +155,47 @@ impl Hooks for Mod {
                     }
                 };
                 say(host, msg);
+                Some(1)
+            }),
+        ));
+        for (name, corner) in [("litematica pos1", 1u8), ("litematica pos2", 2u8)] {
+            let st = self.state.clone();
+            commands.push(mod_api::Answered::new(Command::new(name).executes_client(
+                move |host, inv| {
+                    let p = [
+                        inv.position[0].floor() as i32,
+                        inv.position[1].floor() as i32,
+                        inv.position[2].floor() as i32,
+                    ];
+                    match st.lock().ok()?.set_selection_corner(corner, p) {
+                        Ok(()) => say(host, format!("coin {corner} en [{}, {}, {}]", p[0], p[1], p[2])),
+                        Err(e) => say(host, e),
+                    }
+                    Some(1)
+                },
+            )));
+        }
+        let st = self.state.clone();
+        commands.push(mod_api::Answered::new(
+            Command::new("litematica capture <name:word>").executes_client(move |host, inv| {
+                let Some(CommandArgumentValue::String(name)) = inv.argument("name") else {
+                    return None;
+                };
+                let msg = {
+                    let mut guard = st.lock().ok()?;
+                    let dir = host.config_dir().to_path_buf();
+                    guard.ensure_config(&dir);
+                    match guard.dimension.as_deref().and_then(|d| host.level(d)) {
+                        None => Err("aucun monde ouvert".to_string()),
+                        Some(level) => state::capture_to_file(
+                            &guard.selection,
+                            &ClientWorld { host, level },
+                            &dir,
+                            name,
+                        ),
+                    }
+                };
+                say(host, msg.unwrap_or_else(|e| e));
                 Some(1)
             }),
         ));
@@ -223,9 +262,13 @@ impl Hooks for Mod {
         if !lines.is_empty() {
             let _ = draw.lines(&lines);
         }
+        if !state.config.render_ghost {
+            return;
+        }
+        let color = state.config.ghost_color();
         for l in &state.placements {
             for batch in &l.batches {
-                let _ = draw.draw_model_instances(batch.model, &instances(batch));
+                let _ = draw.draw_model_instances(batch.model, &instances(batch, color));
             }
         }
     }
