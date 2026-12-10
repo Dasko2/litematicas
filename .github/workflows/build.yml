@@ -21,6 +21,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cargo/bin/cargo-sunrise-mod
+          key: cargo-sunrise-mod-${{ runner.os }}-v1
       - name: Installer cargo-sunrise-mod
         run: cargo install --locked --git https://github.com/sunrise-org/sunrise cargo-sunrise-mod
       - name: Épingler la Nightly courante (SDK signé)
