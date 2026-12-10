@@ -23,10 +23,17 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - name: Installer cargo-sunrise-mod
         run: cargo install --locked --git https://github.com/sunrise-org/sunrise cargo-sunrise-mod
-      - name: Épingler la dernière Nightly (SDK signé)
+      - name: Épingler la Nightly courante (SDK signé)
         run: |
-          cargo sunrise-mod pin nightly
+          # Le commit de sunrise-mod.toml peut ne plus avoir de SDK signé : on reprend celui
+          # que `new` choisit aujourd'hui.
+          cargo sunrise-mod new "$RUNNER_TEMP/scaffold" --template native
+          NEW=$(grep -E '^sunrise *=' "$RUNNER_TEMP/scaffold/sunrise-mod.toml" | sed -E 's/.*"([0-9a-f]{40})".*/\1/')
+          echo "Nightly: $NEW"
+          sed -i -E "s/^sunrise *=.*/sunrise = \"$NEW\"/" sunrise-mod.toml
           cat sunrise-mod.toml
+          echo "--- Cargo.toml du gabarit"; cat "$RUNNER_TEMP/scaffold/Cargo.toml"
+          echo "--- lib.rs du gabarit"; cat "$RUNNER_TEMP/scaffold/src/lib.rs"
       - name: Vérifier le mod
         run: cargo sunrise-mod check
       - name: Construire le mod
