@@ -4,6 +4,7 @@ version = "0.1.0"
 description = "Port Sunrise de Litematica (maruohon) : schémas fantômes, vérificateur, liste de matériaux."
 authors = ["Dasko2", "maruohon (Litematica d'origine)"]
 side = "client"
+license = "LGPL-3.0-only"
 
 [native]
 game = "26.3"

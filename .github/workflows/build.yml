@@ -23,6 +23,10 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - name: Installer cargo-sunrise-mod
         run: cargo install --locked --git https://github.com/sunrise-org/sunrise cargo-sunrise-mod
+      - name: Épingler la dernière Nightly (SDK signé)
+        run: |
+          cargo sunrise-mod pin nightly
+          cat sunrise-mod.toml
       - name: Vérifier le mod
         run: cargo sunrise-mod check
       - name: Construire le mod
