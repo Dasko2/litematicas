@@ -5,7 +5,7 @@ mod state;
 use std::sync::{Arc, Mutex};
 
 use mod_api::{
-    BlockMetadata, BlockState as GameState, LevelRef, ClientHost, ClientReloadHost, Command,
+    BlockMetadata, BlockState as GameState, LevelRef, ClientHost, ClientLevelLoadEvent, ClientLevelUnloadEvent, ClientTickPostEvent, Command,
     CommandArgumentValue, Hooks, LightCoords, ModelInstance, ModelRef, RenderAssets,
     StateConstraint, Text, WorldDepth, WorldDrawContext, WorldLine, WorldRenderView,
 };
@@ -90,10 +90,12 @@ fn say(host: &mut dyn ClientHost, msg: String) {
 impl Hooks for Mod {
     fn register_client_commands(
         &self,
-        commands: &mut Vec<mod_api::Answered<mod_api::ClientCommandRegistration>>,
+        _: &mut dyn ClientHost,
+        event: &mut mod_api::RegisterClientCommandsEvent<'_>,
     ) {
+        let commands = &mut event.commands;
         let st = self.state.clone();
-        commands.push(mod_api::Answered::new(
+        commands.push((
             Command::new("litematica load <name:word>").executes_client(move |host, inv| {
                 let Some(CommandArgumentValue::String(name)) = inv.argument("name") else {
                     return None;
@@ -124,7 +126,7 @@ impl Hooks for Mod {
             }),
         ));
         let st = self.state.clone();
-        commands.push(mod_api::Answered::new(
+        commands.push((
             Command::new("litematica verify start").executes_client(move |host, _| {
                 match st.lock().ok()?.start_verifier() {
                     Ok(()) => say(host, "vérification lancée".into()),
@@ -134,7 +136,7 @@ impl Hooks for Mod {
             }),
         ));
         let st = self.state.clone();
-        commands.push(mod_api::Answered::new(
+        commands.push((
             Command::new("litematica verify stop").executes_client(move |host, _| {
                 st.lock().ok()?.verifier = None;
                 say(host, "vérification arrêtée".into());
@@ -142,7 +144,7 @@ impl Hooks for Mod {
             }),
         ));
         let st = self.state.clone();
-        commands.push(mod_api::Answered::new(
+        commands.push((
             Command::new("litematica verify status").executes_client(move |host, _| {
                 let msg = match st.lock().ok()?.verifier.as_mut() {
                     None => "aucune vérification en cours".to_string(),
@@ -160,7 +162,7 @@ impl Hooks for Mod {
         ));
         for (name, corner) in [("litematica pos1", 1u8), ("litematica pos2", 2u8)] {
             let st = self.state.clone();
-            commands.push(mod_api::Answered::new(Command::new(name).executes_client(
+            commands.push((Command::new(name).executes_client(
                 move |host, inv| {
                     let p = [
                         inv.position[0].floor() as i32,
@@ -176,7 +178,7 @@ impl Hooks for Mod {
             )));
         }
         let st = self.state.clone();
-        commands.push(mod_api::Answered::new(
+        commands.push((
             Command::new("litematica capture <name:word>").executes_client(move |host, inv| {
                 let Some(CommandArgumentValue::String(name)) = inv.argument("name") else {
                     return None;
@@ -201,7 +203,7 @@ impl Hooks for Mod {
         ));
         for (name, skip_air) in [("litematica paste", true), ("litematica paste all", false)] {
             let st = self.state.clone();
-            commands.push(mod_api::Answered::new(Command::new(name).executes_client(
+            commands.push((Command::new(name).executes_client(
                 move |host, _| {
                     let dir = host.config_dir().to_path_buf();
                     let msg = {
@@ -215,7 +217,7 @@ impl Hooks for Mod {
             )));
         }
         let st = self.state.clone();
-        commands.push(mod_api::Answered::new(
+        commands.push((
             Command::new("litematica paste cancel").executes_client(move |host, _| {
                 st.lock().ok()?.paste_queue.clear();
                 say(host, "collage annulé".into());
@@ -223,7 +225,7 @@ impl Hooks for Mod {
             }),
         ));
         let st = self.state.clone();
-        commands.push(mod_api::Answered::new(
+        commands.push((
             Command::new("litematica clear").executes_client(move |host, _| {
                 st.lock().ok()?.placements.clear();
                 say(host, "tous les placements ont été retirés".into());
@@ -231,7 +233,7 @@ impl Hooks for Mod {
             }),
         ));
         let st = self.state.clone();
-        commands.push(mod_api::Answered::new(
+        commands.push((
             Command::new("litematica list").executes_client(move |host, _| {
                 let lines = st.lock().ok()?.describe();
                 for l in lines {
@@ -242,13 +244,13 @@ impl Hooks for Mod {
         ));
     }
 
-    fn client_level_load(&self, dimension: &str) {
+    fn client_level_load(&self, _: &mut dyn ClientHost, event: &mut ClientLevelLoadEvent<'_>) {
         if let Ok(mut st) = self.state.lock() {
-            st.dimension = Some(dimension.to_string());
+            st.dimension = Some(event.dimension.to_string());
         }
     }
 
-    fn client_level_unload(&self, _dimension: &str) {
+    fn client_level_unload(&self, _: &mut dyn ClientHost, _: &mut ClientLevelUnloadEvent<'_>) {
         if let Ok(mut st) = self.state.lock() {
             st.dimension = None;
             st.verifier = None;
@@ -256,7 +258,7 @@ impl Hooks for Mod {
     }
 
     /// Fait avancer le vérificateur d'un pas par tick, comme le `SchematicVerifier` Java.
-    fn client_tick_post(&self, host: &mut dyn ClientHost) {
+    fn client_tick_post(&self, host: &mut dyn ClientHost, _: &mut ClientTickPostEvent) {
         let Ok(mut st) = self.state.lock() else { return };
         if let Some(level) = st.dimension.as_deref().and_then(|d| host.level(d)) {
             st.tick_verifier(&ClientWorld { host: &*host, level });
@@ -271,7 +273,7 @@ impl Hooks for Mod {
         }
     }
 
-    fn client_resources_reloaded(&self, host: &dyn ClientReloadHost) {
+    fn client_resources_reloaded(&self, host: &mut dyn ClientHost, _: &mut mod_api::ClientResourcesReloadedEvent) {
         let meta = host.block_states();
         let assets = host.render_assets();
         if let Ok(mut st) = self.state.lock() {
