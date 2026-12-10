@@ -1,0 +1,36 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  core-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Tests du noyau
+        working-directory: crates/litematica-core
+        run: cargo test --locked || cargo test
+
+  mod-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Installer cargo-sunrise-mod
+        run: cargo install --locked --git https://github.com/sunrise-org/sunrise cargo-sunrise-mod
+      - name: Vérifier le mod
+        run: cargo sunrise-mod check
+      - name: Construire le mod
+        run: cargo sunrise-mod build
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: litematica-smod
+          path: |
+            **/*.smod
+          if-no-files-found: warn
