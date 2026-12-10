@@ -79,7 +79,7 @@ impl BlockState {
     }
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct Metadata {
     pub name: String,
     pub author: String,

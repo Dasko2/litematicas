@@ -1,6 +1,7 @@
 //! État du mod : schémas chargés et leurs placements. Aucune dépendance au jeu, donc testable.
 use std::path::Path;
 
+use litematica_core::formats::{SchematicFormat, read_any};
 use litematica_core::ghost::{GhostBatch, build_batches};
 use litematica_core::overlay::box_edges;
 use litematica_core::placement::EnabledCondition;
@@ -70,10 +71,21 @@ pub fn load_into<M: Copy>(
     if !valid_name(name) {
         return Err(format!("nom de schéma invalide : {name}"));
     }
-    let file = if name.ends_with(".litematic") { name.to_string() } else { format!("{name}.litematic") };
-    let path = schematics_dir(config_dir).join(&file);
-    let schematic = Litematic::read_file(&path)
-        .map_err(|e| format!("impossible de lire {} : {e}", path.display()))?;
+    // Sans extension, on essaie les formats pris en charge dans l'ordre.
+    let candidates: Vec<String> = if SchematicFormat::from_extension(name).is_some() {
+        vec![name.to_string()]
+    } else {
+        ["litematic", "schem", "nbt"].iter().map(|e| format!("{name}.{e}")).collect()
+    };
+    let dir = schematics_dir(config_dir);
+    let file = candidates
+        .iter()
+        .find(|f| dir.join(f).is_file())
+        .unwrap_or(&candidates[0])
+        .clone();
+    let path = dir.join(&file);
+    let bytes = std::fs::read(&path).map_err(|e| format!("impossible de lire {} : {e}", path.display()))?;
+    let schematic = read_any(&file, &bytes).map_err(|e| format!("{file} : {e}"))?;
     let placement = SchematicPlacement::new(&schematic, origin, name);
     let regions = schematic.regions.len();
     let placed = placement.build(&schematic);

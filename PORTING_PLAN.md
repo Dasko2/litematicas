@@ -54,3 +54,7 @@ Ce code a été écrit d'après la documentation et les sources de Sunrise, mais
 ### Vérificateur en jeu (écrit, non compilé)
 
 `/litematica verify start|stop|status` : à chaque `client_tick_post`, le noyau lit le monde client (`level_block_state` via un adaptateur `WorldView`) et classe les blocs ; les 1000 positions erronées les plus proches de la caméra (manquant bleu, mauvais bloc rouge, mauvais état orange) sont entourées. Le test « chunk chargé » sonde y = 0 puisque `chunk_loaded` est réservé au serveur. Signatures des hooks `client_tick_post` / `client_level_load` supposées d'après les déclarations du vocabulaire, à confirmer au `check`.
+
+### Autres formats (fait, testé)
+
+`litematica-core::formats` lit la structure vanilla (`.nbt`) et Sponge v2/v3 (`.schem`) et les convertit en `Litematic` à une région ; `/litematica load` essaie `.litematic`, `.schem` puis `.nbt`. Non fait : format Schematica (`.schematic`, anciens identifiants numériques, demande une table de conversion) et écriture Sponge/vanilla.
