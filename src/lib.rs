@@ -5,16 +5,46 @@ mod state;
 use std::sync::{Arc, Mutex};
 
 use mod_api::{
-    BlockMetadata, BlockState as GameState, ClientHost, ClientReloadHost, Command,
+    BlockMetadata, BlockState as GameState, LevelRef, ClientHost, ClientReloadHost, Command,
     CommandArgumentValue, Hooks, LightCoords, ModelInstance, ModelRef, RenderAssets,
     StateConstraint, Text, WorldDepth, WorldDrawContext, WorldLine, WorldRenderView,
 };
 
+use litematica_core::position::{ChunkPos, Pos};
+use litematica_core::verifier::WorldView;
 use litematica_core::BlockState;
 use state::{State, load_into};
 
 /// Opacité du fantôme (alpha de la couleur de tracé, 0xAARRGGBB).
 const GHOST_COLOR: u32 = 0x99FF_FFFF;
+
+/// Convertit un état du jeu en état du noyau (nom + propriétés triées).
+fn to_core_state(meta: &dyn BlockMetadata, state: GameState) -> Option<BlockState> {
+    let mut out = BlockState::new(meta.name(state.block()).ok()?);
+    state
+        .visit_properties(meta, &mut |k, v| out.properties.push((k.to_string(), v.to_string())))
+        .ok()?;
+    Some(out)
+}
+
+/// Le monde client vu par le vérificateur : seuls les chunks reçus du serveur sont lisibles.
+struct ClientWorld<'a> {
+    host: &'a dyn ClientHost,
+    level: LevelRef,
+}
+
+impl WorldView for ClientWorld<'_> {
+    fn block_at(&self, pos: Pos) -> Option<BlockState> {
+        let st = self.host.level_block_state(self.level, pos)?;
+        to_core_state(&self.host.block_states(), st)
+    }
+
+    /// `chunk_loaded` n'existe que côté serveur : on sonde un bloc à y = 0, valide dans les
+    /// dimensions vanilla (une dimension personnalisée sans y = 0 serait vue comme non chargée).
+    fn is_chunk_loaded(&self, chunk: ChunkPos) -> bool {
+        self.host.level_block_state(self.level, [chunk.x * 16, 0, chunk.z * 16]).is_some()
+    }
+}
 
 #[derive(Default)]
 struct Mod {
@@ -97,6 +127,41 @@ impl Hooks for Mod {
         ));
         let st = self.state.clone();
         commands.push(mod_api::Answered::new(
+            Command::new("litematica verify start").executes_client(move |host, _| {
+                match st.lock().ok()?.start_verifier() {
+                    Ok(()) => say(host, "vérification lancée".into()),
+                    Err(e) => say(host, e),
+                }
+                Some(1)
+            }),
+        ));
+        let st = self.state.clone();
+        commands.push(mod_api::Answered::new(
+            Command::new("litematica verify stop").executes_client(move |host, _| {
+                st.lock().ok()?.verifier = None;
+                say(host, "vérification arrêtée".into());
+                Some(1)
+            }),
+        ));
+        let st = self.state.clone();
+        commands.push(mod_api::Answered::new(
+            Command::new("litematica verify status").executes_client(move |host, _| {
+                let msg = match st.lock().ok()?.verifier.as_mut() {
+                    None => "aucune vérification en cours".to_string(),
+                    Some(v) => {
+                        let s = v.current_status();
+                        format!(
+                            "{:?} : {}/{} chunks, {}/{} blocs corrects",
+                            s.status, s.processed_chunks, s.total_chunks, s.correct_blocks, s.total_blocks
+                        )
+                    }
+                };
+                say(host, msg);
+                Some(1)
+            }),
+        ));
+        let st = self.state.clone();
+        commands.push(mod_api::Answered::new(
             Command::new("litematica clear").executes_client(move |host, _| {
                 st.lock().ok()?.placements.clear();
                 say(host, "tous les placements ont été retirés".into());
@@ -115,6 +180,26 @@ impl Hooks for Mod {
         ));
     }
 
+    fn client_level_load(&self, dimension: &str) {
+        if let Ok(mut st) = self.state.lock() {
+            st.dimension = Some(dimension.to_string());
+        }
+    }
+
+    fn client_level_unload(&self, _dimension: &str) {
+        if let Ok(mut st) = self.state.lock() {
+            st.dimension = None;
+            st.verifier = None;
+        }
+    }
+
+    /// Fait avancer le vérificateur d'un pas par tick, comme le `SchematicVerifier` Java.
+    fn client_tick_post(&self, host: &dyn ClientHost) {
+        let Ok(mut st) = self.state.lock() else { return };
+        let Some(level) = st.dimension.as_deref().and_then(|d| host.level(d)) else { return };
+        st.tick_verifier(&ClientWorld { host, level });
+    }
+
     fn client_resources_reloaded(&self, host: &dyn ClientReloadHost) {
         let meta = host.block_states();
         let assets = host.render_assets();
@@ -126,10 +211,12 @@ impl Hooks for Mod {
     }
 
     /// Contours des sous-régions de chaque placement chargé (équivalent de l'affichage des boîtes).
-    fn submit_custom_geometry(&self, _view: &WorldRenderView<'_>, draw: &mut dyn WorldDrawContext) {
-        let Ok(state) = self.state.lock() else { return };
-        let lines: Vec<WorldLine> = state
-            .outline_segments()
+    fn submit_custom_geometry(&self, view: &WorldRenderView<'_>, draw: &mut dyn WorldDrawContext) {
+        let Ok(mut state) = self.state.lock() else { return };
+        let eye = view.camera_entity_eye.unwrap_or([0.0; 3]);
+        let mut segments = state.outline_segments();
+        segments.extend(state.verifier_segments(eye));
+        let lines: Vec<WorldLine> = segments
             .into_iter()
             .map(|(a, b, color)| WorldLine::new(a, b, color, 2.0, WorldDepth::Tested))
             .collect();

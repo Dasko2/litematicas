@@ -50,3 +50,7 @@ Ce code a été écrit d'après la documentation et les sources de Sunrise, mais
 ### Rendu fantôme (écrit, non compilé)
 
 `litematica-core::ghost::build_batches` regroupe les blocs d'un placement par état ; le mod résout chaque état en `ModelRef` (`RenderAssets::block_state_model`) au chargement et après `client_resources_reloaded`, puis dessine chaque lot avec `draw_model_instances` (couleur ARGB `0x99FFFFFF` pour la transparence). Limites connues : pas de suppression des faces cachées (`hidden_faces`), pas de filtrage par distance ni de calques, et le coût d'un grand schéma est inconnu.
+
+### Vérificateur en jeu (écrit, non compilé)
+
+`/litematica verify start|stop|status` : à chaque `client_tick_post`, le noyau lit le monde client (`level_block_state` via un adaptateur `WorldView`) et classe les blocs ; les 1000 positions erronées les plus proches de la caméra (manquant bleu, mauvais bloc rouge, mauvais état orange) sont entourées. Le test « chunk chargé » sonde y = 0 puisque `chunk_loaded` est réservé au serveur. Signatures des hooks `client_tick_post` / `client_level_load` supposées d'après les déclarations du vocabulaire, à confirmer au `check`.
