@@ -1,0 +1,11 @@
+id = "litematica"
+name = "Litematica"
+version = "0.1.0"
+description = "Port Sunrise de Litematica (maruohon) : schémas fantômes, vérificateur, liste de matériaux."
+authors = ["Dasko2", "maruohon (Litematica d'origine)"]
+side = "client"
+
+[native]
+game = "26.3"
+# Commit Sunrise utilisé pour lire l'API pendant le portage. À remplacer par `cargo sunrise-mod pin`.
+sunrise = "074eb1d37aa7eb844faea57a2f95d7675dae6e24"

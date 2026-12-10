@@ -2,3 +2,5 @@
 .sunrise/
 *.smod
 *.hnmod
+target/
+crates/litematica-core/Cargo.lock

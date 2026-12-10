@@ -40,3 +40,9 @@ Les mods Java (Fabric/Forge/NeoForge) ne tournent pas sur Sunrise : un mod natif
 ## Licence
 
 Litematica est sous LGPL-3.0. Un port qui reprend sa conception ou son code est une œuvre dérivée : le dépôt est donc en `LGPL-3.0-only` (voir `Cargo.toml`). Le fichier `LICENSE` complet reste à ajouter, et les mentions de l'auteur d'origine (maruohon) sont à conserver.
+
+## État du crate natif (non compilé contre le SDK)
+
+Le dossier du dépôt est désormais la racine du mod : `sunrise-mod.toml`, `Cargo.toml` (dépend du SDK dans `.sunrise/sdk/` et de `crates/litematica-core`), `src/lib.rs`, `src/state.rs`. Il contient les commandes client `/litematica load <nom>`, `list`, `clear` (schémas lus dans `config/litematica/schematics/`) et le tracé des contours des sous-régions via `submit_custom_geometry`.
+
+Ce code a été écrit d'après la documentation et les sources de Sunrise, mais **n'a pas été compilé** : l'outil `cargo sunrise-mod` n'est pas disponible ici. Les noms exacts (`Answered::new`, `chat_line`, `WorldRenderView`…) sont à confirmer par `cargo sunrise-mod check`. Le champ `[native] sunrise` du manifeste contient le commit des sources lues ; à remplacer par `cargo sunrise-mod pin`.

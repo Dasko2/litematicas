@@ -1,10 +1,10 @@
 [package]
 name = "litematica-core"
 description = "Format .litematic (NBT + blocs empaquetés) : lecture, écriture, accès aux blocs. Indépendant de l'API Sunrise."
-version.workspace = true
-edition.workspace = true
-license.workspace = true
-repository.workspace = true
+version = "0.1.0"
+edition = "2021"
+license = "LGPL-3.0-only"
+repository = "https://github.com/Dasko2/litematicas"
 
 [dependencies]
 flate2 = "1"

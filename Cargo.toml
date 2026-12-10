@@ -1,9 +1,14 @@
-[workspace]
-resolver = "2"
-members = ["crates/litematica-core"]
-
-[workspace.package]
+# Racine du mod natif Sunrise « litematica ». Le noyau (format, placements, vérificateur…)
+# vit dans crates/litematica-core, à l'intérieur du dossier du mod : Sunrise refuse les
+# dépendances locales qui en sortent.
+[package]
+name = "mod-litematica"
 version = "0.1.0"
-edition = "2021"
+edition = "2024"
 license = "LGPL-3.0-only"
 repository = "https://github.com/Dasko2/litematicas"
+
+[dependencies]
+# Le SDK est récupéré dans .sunrise/sdk/ par n'importe quelle commande `cargo sunrise-mod`.
+sunrise-mod-api = { path = ".sunrise/sdk/api/crates/sunrise-mod-api" }
+litematica-core = { path = "crates/litematica-core" }
