@@ -34,6 +34,15 @@ jobs:
           cat sunrise-mod.toml
           echo "--- Cargo.toml du gabarit"; cat "$RUNNER_TEMP/scaffold/Cargo.toml"
           echo "--- lib.rs du gabarit"; cat "$RUNNER_TEMP/scaffold/src/lib.rs"
+      - name: Signatures des hooks utilisés
+        continue-on-error: true
+        run: |
+          cd "$RUNNER_TEMP/scaffold"
+          for h in client_tick_post client_level_load client_level_unload register_client_commands client_resources_reloaded submit_custom_geometry; do
+            echo "=== $h"; cargo sunrise-mod hooks "$h" 2>&1 | head -40
+          done
+          SDK=.sunrise/sdk
+          echo "=== types"; grep -rn "pub struct ClientCommand\|pub struct CommandRegistration\|trait ClientHost\b\|pub trait ClientReload\|struct ClientSetupContext\|trait RenderAssets\|fn block_state_model\|fn render_assets\|fn block_states" $SDK --include=*.rs | head -30
       - name: Vérifier le mod
         run: cargo sunrise-mod check
       - name: Construire le mod
