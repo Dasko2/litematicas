@@ -7,6 +7,7 @@ pub mod litematic;
 pub mod materials;
 pub mod nbt;
 pub mod overlay;
+pub mod paste;
 pub mod placement;
 pub mod position;
 pub mod selection;

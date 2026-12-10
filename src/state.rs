@@ -1,7 +1,10 @@
 //! État du mod : schémas chargés et leurs placements. Aucune dépendance au jeu, donc testable.
 use std::path::Path;
 
+use std::collections::VecDeque;
+
 use litematica_core::config::Config;
+use litematica_core::paste::plan_paste;
 use litematica_core::selection::{AreaSelection, SelectionMode};
 use litematica_core::formats::{SchematicFormat, read_any};
 use litematica_core::ghost::{GhostBatch, build_batches};
@@ -34,6 +37,8 @@ pub struct State<M> {
     pub selection: AreaSelection,
     pub config: Config,
     config_loaded: bool,
+    /// Commandes de collage en attente d'envoi.
+    pub paste_queue: VecDeque<String>,
 }
 
 impl<M> Default for State<M> {
@@ -45,6 +50,7 @@ impl<M> Default for State<M> {
             selection: AreaSelection::new("Selection", SelectionMode::Simple),
             config: Config::default(),
             config_loaded: false,
+            paste_queue: VecDeque::new(),
         }
     }
 }
@@ -134,6 +140,26 @@ impl<M> State<M> {
         } else {
             Err("coin invalide".into())
         }
+    }
+
+    /// Met en file le collage du premier placement par commandes ; renvoie un résumé.
+    pub fn queue_paste(&mut self, skip_air: bool) -> Result<String, String> {
+        let l = self.placements.first().ok_or("aucun placement chargé")?;
+        let plan = plan_paste(&l.placed, skip_air);
+        let n = plan.commands.len();
+        let skipped = plan.skipped_unsafe;
+        self.paste_queue.extend(plan.commands);
+        Ok(format!(
+            "{n} commandes en file pour {} blocs{}",
+            plan.blocks,
+            if skipped > 0 { format!(" ({skipped} blocs ignorés : noms suspects)") } else { String::new() }
+        ))
+    }
+
+    /// Prochaines commandes à envoyer ce tick (au plus `paste_commands_per_tick`).
+    pub fn take_paste_batch(&mut self) -> Vec<String> {
+        let n = self.config.paste_commands_per_tick.min(self.paste_queue.len());
+        self.paste_queue.drain(..n).collect()
     }
 
     /// Démarre un vérificateur sur le premier placement.
@@ -260,6 +286,18 @@ mod tests {
         let back = Litematic::read_file(schematics_dir(&dir).join("tour.litematic")).unwrap();
         assert_eq!(back.regions[0].block(1, 0, 0).unwrap().name, "minecraft:stone");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn paste_queue_batches_by_config() {
+        let mut s = State::<u8>::default();
+        assert!(s.queue_paste(true).is_err());
+        s.paste_queue.extend((0..10).map(|i| format!("/setblock {i} 0 0 minecraft:stone")));
+        s.config.paste_commands_per_tick = 4;
+        assert_eq!(s.take_paste_batch().len(), 4);
+        assert_eq!(s.take_paste_batch().len(), 4);
+        assert_eq!(s.take_paste_batch().len(), 2);
+        assert!(s.take_paste_batch().is_empty());
     }
 
     #[test]

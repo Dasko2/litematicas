@@ -62,3 +62,7 @@ Ce code a été écrit d'après la documentation et les sources de Sunrise, mais
 ### Sélection, capture et options (fait côté noyau ; branchement non compilé)
 
 `selection` : `AreaSelection` (mode simple ou expert, boîtes nommées, origine, déplacement) et `capture` d'un schéma depuis le monde (position des régions relative à l'origine ; tile entities et entités non capturées, un client n'en reçoit pas les données complètes). `config` : options `clé=valeur` dans `config/litematica/litematica.cfg`. Commandes du mod : `/litematica pos1`, `pos2`, `capture <nom>`. Les écrans, raccourcis clavier et menus de configuration de malilib ne sont pas portés.
+
+### Collage par commandes (fait côté noyau ; branchement non compilé)
+
+Comme dans le Litematica d'origine, le collage ne dépend pas du solo : sur un serveur distant il passe par des commandes. `litematica-core::paste` planifie des `/setblock` et des `/fill` (blocs identiques consécutifs en X regroupés) ; le mod les envoie par `ClientHost::send_chat` à raison de `paste_commands_per_tick` (4 par défaut). Il faut les droits d'opérateur. Les noms de blocs ou propriétés contenant des caractères hors `[A-Za-z0-9_:.-]` sont écartés pour qu'un schéma ne puisse pas injecter d'autres commandes. Non fait : données NBT des tile entities, ordre de pose pour les blocs qui dépendent d'un support, collage direct par `edit_blocks` en solo. Commandes : `/litematica paste`, `paste all` (écrase aussi avec de l'air), `paste cancel`.

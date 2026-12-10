@@ -199,6 +199,29 @@ impl Hooks for Mod {
                 Some(1)
             }),
         ));
+        for (name, skip_air) in [("litematica paste", true), ("litematica paste all", false)] {
+            let st = self.state.clone();
+            commands.push(mod_api::Answered::new(Command::new(name).executes_client(
+                move |host, _| {
+                    let dir = host.config_dir().to_path_buf();
+                    let msg = {
+                        let mut g = st.lock().ok()?;
+                        g.ensure_config(&dir);
+                        g.queue_paste(skip_air).unwrap_or_else(|e| e)
+                    };
+                    say(host, msg);
+                    Some(1)
+                },
+            )));
+        }
+        let st = self.state.clone();
+        commands.push(mod_api::Answered::new(
+            Command::new("litematica paste cancel").executes_client(move |host, _| {
+                st.lock().ok()?.paste_queue.clear();
+                say(host, "collage annulé".into());
+                Some(1)
+            }),
+        ));
         let st = self.state.clone();
         commands.push(mod_api::Answered::new(
             Command::new("litematica clear").executes_client(move |host, _| {
@@ -233,10 +256,19 @@ impl Hooks for Mod {
     }
 
     /// Fait avancer le vérificateur d'un pas par tick, comme le `SchematicVerifier` Java.
-    fn client_tick_post(&self, host: &dyn ClientHost) {
+    fn client_tick_post(&self, host: &mut dyn ClientHost) {
         let Ok(mut st) = self.state.lock() else { return };
-        let Some(level) = st.dimension.as_deref().and_then(|d| host.level(d)) else { return };
-        st.tick_verifier(&ClientWorld { host, level });
+        if let Some(level) = st.dimension.as_deref().and_then(|d| host.level(d)) {
+            st.tick_verifier(&ClientWorld { host: &*host, level });
+        }
+        // Collage par commandes : le serveur refuse sans droits d'opérateur.
+        for cmd in st.take_paste_batch() {
+            if let Err(e) = host.send_chat(&cmd) {
+                st.paste_queue.clear();
+                say(host, format!("collage interrompu : {e}"));
+                break;
+            }
+        }
     }
 
     fn client_resources_reloaded(&self, host: &dyn ClientReloadHost) {

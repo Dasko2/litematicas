@@ -14,6 +14,8 @@ pub struct Config {
     pub ignore_existing_fluids: bool,
     /// `REQUIRE_ADJACENT_CHUNKS`.
     pub require_adjacent_chunks: bool,
+    /// Commandes de collage envoyées par tick (trop haut : le serveur peut sanctionner le spam).
+    pub paste_commands_per_tick: usize,
 }
 
 impl Default for Config {
@@ -26,6 +28,7 @@ impl Default for Config {
             max_verifier_overlay: 1000,
             ignore_existing_fluids: false,
             require_adjacent_chunks: true,
+            paste_commands_per_tick: 4,
         }
     }
 }
@@ -62,6 +65,11 @@ impl Config {
                 }
                 "ignore_existing_fluids" => c.ignore_existing_fluids = parse_bool(v).unwrap_or(c.ignore_existing_fluids),
                 "require_adjacent_chunks" => c.require_adjacent_chunks = parse_bool(v).unwrap_or(c.require_adjacent_chunks),
+                "paste_commands_per_tick" => {
+                    if let Ok(n) = v.parse::<usize>() {
+                        c.paste_commands_per_tick = n.clamp(1, 100);
+                    }
+                }
                 _ => {}
             }
         }
@@ -70,14 +78,15 @@ impl Config {
 
     pub fn to_text(&self) -> String {
         format!(
-            "ghost_opacity={}\nrender_ghost={}\nrender_selection_boxes={}\nrender_placement_boxes={}\nmax_verifier_overlay={}\nignore_existing_fluids={}\nrequire_adjacent_chunks={}\n",
+            "ghost_opacity={}\nrender_ghost={}\nrender_selection_boxes={}\nrender_placement_boxes={}\nmax_verifier_overlay={}\nignore_existing_fluids={}\nrequire_adjacent_chunks={}\npaste_commands_per_tick={}\n",
             self.ghost_opacity,
             self.render_ghost,
             self.render_selection_boxes,
             self.render_placement_boxes,
             self.max_verifier_overlay,
             self.ignore_existing_fluids,
-            self.require_adjacent_chunks
+            self.require_adjacent_chunks,
+            self.paste_commands_per_tick
         )
     }
 
