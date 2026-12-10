@@ -46,3 +46,7 @@ Litematica est sous LGPL-3.0. Un port qui reprend sa conception ou son code est 
 Le dossier du dépôt est désormais la racine du mod : `sunrise-mod.toml`, `Cargo.toml` (dépend du SDK dans `.sunrise/sdk/` et de `crates/litematica-core`), `src/lib.rs`, `src/state.rs`. Il contient les commandes client `/litematica load <nom>`, `list`, `clear` (schémas lus dans `config/litematica/schematics/`) et le tracé des contours des sous-régions via `submit_custom_geometry`.
 
 Ce code a été écrit d'après la documentation et les sources de Sunrise, mais **n'a pas été compilé** : l'outil `cargo sunrise-mod` n'est pas disponible ici. Les noms exacts (`Answered::new`, `chat_line`, `WorldRenderView`…) sont à confirmer par `cargo sunrise-mod check`. Le champ `[native] sunrise` du manifeste contient le commit des sources lues ; à remplacer par `cargo sunrise-mod pin`.
+
+### Rendu fantôme (écrit, non compilé)
+
+`litematica-core::ghost::build_batches` regroupe les blocs d'un placement par état ; le mod résout chaque état en `ModelRef` (`RenderAssets::block_state_model`) au chargement et après `client_resources_reloaded`, puis dessine chaque lot avec `draw_model_instances` (couleur ARGB `0x99FFFFFF` pour la transparence). Limites connues : pas de suppression des faces cachées (`hidden_faces`), pas de filtrage par distance ni de calques, et le coût d'un grand schéma est inconnu.

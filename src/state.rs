@@ -1,18 +1,34 @@
 //! État du mod : schémas chargés et leurs placements. Aucune dépendance au jeu, donc testable.
 use std::path::Path;
 
+use litematica_core::ghost::{GhostBatch, build_batches};
 use litematica_core::overlay::box_edges;
 use litematica_core::placement::EnabledCondition;
-use litematica_core::{Litematic, SchematicPlacement};
+use litematica_core::{BlockState, Litematic, PlacedSchematic, SchematicPlacement};
 
-pub struct Loaded {
+/// `M` est le modèle dessinable (un `ModelRef` de Sunrise) ; générique pour tester sans le jeu.
+pub struct Loaded<M> {
     pub schematic: Litematic,
     pub placement: SchematicPlacement,
+    pub placed: PlacedSchematic,
+    pub batches: Vec<GhostBatch<M>>,
 }
 
-#[derive(Default)]
-pub struct State {
-    pub placements: Vec<Loaded>,
+impl<M: Copy> Loaded<M> {
+    /// Recalcule les lots de rendu ; à refaire après un rechargement des ressources.
+    pub fn rebuild_batches(&mut self, resolve: impl FnMut(&BlockState) -> Option<M>) {
+        self.batches = build_batches(&self.placed, resolve);
+    }
+}
+
+pub struct State<M> {
+    pub placements: Vec<Loaded<M>>,
+}
+
+impl<M> Default for State<M> {
+    fn default() -> Self {
+        Self { placements: Vec::new() }
+    }
 }
 
 /// Dossier des schémas : `<config>/litematica/schematics/`.
@@ -25,8 +41,9 @@ fn valid_name(name: &str) -> bool {
     !name.is_empty() && !name.contains(['/', '\\']) && name != "." && name != ".."
 }
 
-pub fn load_into(
-    state: &mut State,
+pub fn load_into<M: Copy>(
+    state: &mut State<M>,
+    resolve: impl FnMut(&BlockState) -> Option<M>,
     config_dir: &Path,
     name: &str,
     origin: [i32; 3],
@@ -40,16 +57,20 @@ pub fn load_into(
         .map_err(|e| format!("impossible de lire {} : {e}", path.display()))?;
     let placement = SchematicPlacement::new(&schematic, origin, name);
     let regions = schematic.regions.len();
-    state.placements.push(Loaded { schematic, placement });
+    let placed = placement.build(&schematic);
+    let mut loaded = Loaded { schematic, placement, placed, batches: Vec::new() };
+    loaded.rebuild_batches(resolve);
+    let (blocks, drawn) = (loaded.placed.blocks.len(), loaded.batches.iter().map(|b| b.positions.len()).sum::<usize>());
+    state.placements.push(loaded);
     Ok(format!(
-        "{name} chargé en [{}, {}, {}] ({regions} région(s))",
+        "{name} chargé en [{}, {}, {}] ({regions} région(s), {blocks} blocs, {drawn} affichables)",
         origin[0], origin[1], origin[2]
     ))
 }
 
 const COLOR_BOX: u32 = 0xFF00_FFFF;
 
-impl State {
+impl<M> State<M> {
     pub fn describe(&self) -> Vec<String> {
         if self.placements.is_empty() {
             return vec!["aucun placement chargé".into()];
@@ -82,22 +103,22 @@ mod tests {
 
     #[test]
     fn rejects_path_traversal() {
-        let mut s = State::default();
+        let mut s = State::<u8>::default();
         for bad in ["../x", "a/b", "a\\b", "", ".."] {
-            assert!(load_into(&mut s, Path::new("/nonexistent"), bad, [0; 3]).is_err());
+            assert!(load_into(&mut s, |_| None, Path::new("/nonexistent"), bad, [0; 3]).is_err());
         }
     }
 
     #[test]
     fn missing_file_is_a_readable_error() {
-        let mut s = State::default();
-        let e = load_into(&mut s, Path::new("/nonexistent"), "foo", [0; 3]).unwrap_err();
+        let mut s = State::<u8>::default();
+        let e = load_into(&mut s, |_| None, Path::new("/nonexistent"), "foo", [0; 3]).unwrap_err();
         assert!(e.contains("foo.litematic"));
         assert!(s.placements.is_empty());
     }
 
     #[test]
     fn empty_state_draws_nothing() {
-        assert!(State::default().outline_segments().is_empty());
+        assert!(State::<u8>::default().outline_segments().is_empty());
     }
 }
