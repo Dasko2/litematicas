@@ -88,6 +88,73 @@ pub fn enclosing_box(boxes: impl IntoIterator<Item = IntBox>) -> Option<IntBox> 
     })
 }
 
+/// Position d'un chunk (16×16 blocs).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct ChunkPos {
+    pub x: i32,
+    pub z: i32,
+}
+
+impl ChunkPos {
+    pub fn new(x: i32, z: i32) -> Self {
+        Self { x, z }
+    }
+
+    pub fn of_block(p: Pos) -> Self {
+        Self { x: p[0] >> 4, z: p[2] >> 4 }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Axis {
+    X,
+    Y,
+    Z,
+}
+
+/// Tranche du monde visible/traitée, bornes incluses (couches de rendu de Litematica).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LayerRange {
+    pub axis: Axis,
+    pub min: i32,
+    pub max: i32,
+}
+
+/// `getPerChunkBoxes` / `getLayerRangeClampedPerChunkBoxes` : découpe chaque boîte par chunk
+/// (rangée Z en premier, puis X). Avec une plage de couches, les boîtes sont d'abord rognées ;
+/// celles qui n'y touchent pas sont écartées. Les boîtes qui se recouvrent ne sont pas fusionnées.
+pub fn per_chunk_boxes(boxes: &[IntBox], range: Option<LayerRange>) -> Vec<(ChunkPos, IntBox)> {
+    let mut out = Vec::new();
+    for b in boxes {
+        let (mut min, mut max) = (b.min, b.max);
+        if let Some(r) = range {
+            let i = match r.axis {
+                Axis::X => 0,
+                Axis::Y => 1,
+                Axis::Z => 2,
+            };
+            if r.max < min[i] || r.min > max[i] {
+                continue;
+            }
+            min[i] = min[i].max(r.min);
+            max[i] = max[i].min(r.max);
+        }
+        for cz in (min[2] >> 4)..=(max[2] >> 4) {
+            for cx in (min[0] >> 4)..=(max[0] >> 4) {
+                let (cmin_x, cmin_z) = (cx << 4, cz << 4);
+                out.push((
+                    ChunkPos::new(cx, cz),
+                    IntBox {
+                        min: [min[0].max(cmin_x), min[1], min[2].max(cmin_z)],
+                        max: [max[0].min(cmin_x + 15), max[1], max[2].min(cmin_z + 15)],
+                    },
+                ));
+            }
+        }
+    }
+    out
+}
+
 /// Axes d'une position, dans l'ordre des bits du masque de verrouillage (`Coordinate`).
 pub const COORD_X: u8 = 0b001;
 pub const COORD_Y: u8 = 0b010;
@@ -133,6 +200,30 @@ mod tests {
         assert_eq!(partially_locked_position([1, 2, 3], [9, 9, 9], COORD_Y), [9, 2, 9]);
         assert_eq!(partially_locked_position([1, 2, 3], [9, 9, 9], 0), [9, 9, 9]);
         assert_eq!(partially_locked_position([1, 2, 3], [9, 9, 9], COORD_X | COORD_Z), [1, 9, 3]);
+    }
+
+    #[test]
+    fn boxes_are_split_per_chunk_with_negative_coordinates() {
+        let b = IntBox { min: [-3, 5, 14], max: [2, 9, 17] };
+        let v = per_chunk_boxes(&[b], None);
+        let chunks: Vec<_> = v.iter().map(|(c, _)| (c.x, c.z)).collect();
+        // rangée z=0 d'abord (x=-1 puis 0), puis z=1
+        assert_eq!(chunks, vec![(-1, 0), (0, 0), (-1, 1), (0, 1)]);
+        assert_eq!(v[0].1, IntBox { min: [-3, 5, 14], max: [-1, 9, 15] });
+        assert_eq!(v[3].1, IntBox { min: [0, 5, 16], max: [2, 9, 17] });
+        let total: i64 = v.iter().map(|(_, b)| b.volume()).sum();
+        assert_eq!(total, b.volume());
+    }
+
+    #[test]
+    fn layer_range_clamps_and_drops_boxes() {
+        let b = IntBox { min: [0, 0, 0], max: [3, 10, 3] };
+        let r = LayerRange { axis: Axis::Y, min: 4, max: 6 };
+        let v = per_chunk_boxes(&[b], Some(r));
+        assert_eq!(v.len(), 1);
+        assert_eq!(v[0].1, IntBox { min: [0, 4, 0], max: [3, 6, 3] });
+        let none = LayerRange { axis: Axis::Y, min: 20, max: 30 };
+        assert!(per_chunk_boxes(&[b], Some(none)).is_empty());
     }
 
     #[test]

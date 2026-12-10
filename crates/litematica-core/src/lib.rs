@@ -1,10 +1,12 @@
 //! Noyau de Litematica pour Sunrise : format de fichier, indépendant de l'API de mods.
 
 pub mod litematic;
+pub mod materials;
 pub mod nbt;
 pub mod placement;
 pub mod position;
 pub mod transform;
+pub mod verifier;
 
 pub use litematic::{BlockState, Litematic, LitematicError, Metadata, Region};
 pub use placement::{
