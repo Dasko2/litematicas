@@ -18,15 +18,15 @@ Les mods Java (Fabric/Forge/NeoForge) ne tournent pas sur Sunrise : un mod natif
 | Suivre les changements de blocs côté client | `client_block_changed`, `client_chunk_load` / `client_chunk_unload` | doc de référence des hooks |
 | Commandes et chat | hook `command`, `client_chat`, services de commandes | doc de référence des hooks |
 | Pick block, visée | `client_pick`, `client_attack_target`, touches vanilla simulables (`VanillaKeyMappingRef`) | `how-to/client/input.md` |
-| Outils d'édition (coller, remplir, déplacer, supprimer) | `ServerHost::set_block` en solo / serveur local, commandes en multijoueur | `world/types.rs` (à confirmer pour le client distant) |
-| Fichiers de schémas, configuration | Rust standard (`std::fs`) | à confirmer : accès au système de fichiers depuis un mod natif |
+| Outils d'édition (coller, remplir, déplacer, supprimer) | `LevelRef::edit_blocks` / `place_block` en solo ou serveur local ; Easy Place ou commandes en multijoueur distant | `how-to/world/placing-a-block.md`, `bulk-block-edits.md` |
+| Fichiers de schémas, configuration | Rust standard (`std::fs`) sous `config_dir()` | `how-to/mod-settings.md` |
 
-## Points encore à confirmer dans le code
+## Points vérifiés dans le code de Sunrise
 
-- Lecture d'un bloc du monde réel depuis un hook client (position quelconque, chunks déjà reçus), indispensable au vérificateur.
-- Écriture de blocs depuis un mod client sur un serveur distant (Litematica passe par des commandes ou l'« Easy Place »).
-- Accès aux fichiers du disque et dossier de configuration d'un mod natif.
-- Performance du rendu fantôme sur de grands schémas (groupes d'instances retenus).
+- **Lecture de blocs côté client : confirmé.** `LevelRef::block_state(host, pos)` (`level_block_state`) lit l'état envoyé par le serveur pour tout chunk déjà reçu, sans jamais en charger un ; `None` si le chunk n'est pas chargé. C'est exactement ce que demande le vérificateur (`WorldView::block_at` / `is_chunk_loaded`). Les hooks `client_chunk_load/unload` et `client_block_changed` permettent de le tenir à jour.
+- **Écriture de blocs : serveur uniquement.** `set_block`, `place_block` et `edit_blocks` répondent `Unavailable` sur un client. Collage, remplissage et suppression ne marchent donc qu'en solo ou sur un monde local (serveur intégré). Sur un serveur distant il reste le mode « Easy Place » (poser de vrais blocs avec le joueur) ou des commandes (`/setblock`) pour un opérateur.
+- **Fichiers : confirmé.** `std::fs` sous `Host::config_dir()` / `ClientSetupContext::config_dir()`.
+- **Toujours non vérifié :** performance du rendu fantôme sur de grands schémas, et compilation d'un mod natif ici (l'outil `cargo sunrise-mod` n'est pas installé dans cet environnement).
 
 ## Étapes
 
