@@ -1,7 +1,7 @@
 //! État du mod : schémas chargés et leurs placements. Aucune dépendance au jeu, donc testable.
 use std::path::Path;
 
-use std::collections::VecDeque;
+use std::collections::{HashSet, VecDeque};
 
 use litematica_core::config::Config;
 use litematica_core::paste::plan_paste;
@@ -13,7 +13,7 @@ use litematica_core::placement::EnabledCondition;
 use litematica_core::verifier::{SchematicVerifier, VerifierResultType, WorldView};
 use litematica_core::{BlockState, Litematic, PlacedSchematic, SchematicPlacement};
 
-/// `M` est le modèle dessinable (un `ModelRef` de Sunrise) ; générique pour tester sans le jeu.
+/// `M` est ce qu'il faut pour dessiner un état (ici sa couleur RGB) ; générique pour tester sans le jeu.
 pub struct Loaded<M> {
     pub schematic: Litematic,
     pub placement: SchematicPlacement,
@@ -122,6 +122,46 @@ pub fn load_into<M: Copy>(
 }
 
 const COLOR_BOX: u32 = 0xFF00_FFFF;
+
+/// Faces d'un cube unité (coins dans l'ordre du tour) et direction du voisin qui les masque.
+const FACES: [([i32; 3], [[f64; 3]; 4]); 6] = [
+    ([0, -1, 0], [[0., 0., 0.], [1., 0., 0.], [1., 0., 1.], [0., 0., 1.]]),
+    ([0, 1, 0], [[0., 1., 0.], [0., 1., 1.], [1., 1., 1.], [1., 1., 0.]]),
+    ([0, 0, -1], [[0., 0., 0.], [0., 1., 0.], [1., 1., 0.], [1., 0., 0.]]),
+    ([0, 0, 1], [[0., 0., 1.], [1., 0., 1.], [1., 1., 1.], [0., 1., 1.]]),
+    ([-1, 0, 0], [[0., 0., 0.], [0., 0., 1.], [0., 1., 1.], [0., 1., 0.]]),
+    ([1, 0, 0], [[1., 0., 0.], [1., 1., 0.], [1., 1., 1.], [1., 0., 1.]]),
+];
+
+impl State<u32> {
+    /// Faces `(coins, ARGB)` des blocs fantômes, les plus proches de `eye` d'abord, au plus `max`.
+    /// Les faces entre deux blocs fantômes sont omises ; l'opacité vient des options.
+    pub fn ghost_quads(&self, eye: [f64; 3], max: usize) -> Vec<([[f64; 3]; 4], u32)> {
+        let alpha = self.config.ghost_color() & 0xFF00_0000;
+        let mut blocks: Vec<([i32; 3], u32)> = self
+            .placements
+            .iter()
+            .flat_map(|l| &l.batches)
+            .flat_map(|b| b.positions.iter().map(|p| (*p, b.model)))
+            .collect();
+        let filled: HashSet<[i32; 3]> = blocks.iter().map(|b| b.0).collect();
+        let dist = |p: &[i32; 3]| (0..3).map(|i| (f64::from(p[i]) + 0.5 - eye[i]).powi(2)).sum::<f64>();
+        blocks.sort_by(|a, b| dist(&a.0).total_cmp(&dist(&b.0)));
+        blocks
+            .into_iter()
+            .flat_map(|(p, rgb)| {
+                let filled = &filled;
+                FACES
+                    .iter()
+                    .filter(move |(d, _)| !filled.contains(&[p[0] + d[0], p[1] + d[1], p[2] + d[2]]))
+                    .map(move |(_, corners)| {
+                        (corners.map(|c| std::array::from_fn(|i| f64::from(p[i]) + c[i])), alpha | rgb)
+                    })
+            })
+            .take(max)
+            .collect()
+    }
+}
 
 impl<M> State<M> {
     /// Charge les options au premier appel (le dossier de configuration n'est connu que d'un hôte).
@@ -305,6 +345,35 @@ mod tests {
         let mut s = State::<u8>::default();
         assert!(s.start_verifier().is_err());
         assert!(s.verifier_segments([0.0; 3]).is_empty());
+    }
+
+    #[test]
+    fn ghost_quads_hide_inner_faces_and_respect_budget() {
+        let mut s = State::<u32>::default();
+        let schematic = {
+            let mut sel = AreaSelection::new("s", SelectionMode::Simple);
+            sel.set_corner(0, 1, [0; 3]);
+            sel.set_corner(0, 2, [1, 0, 0]);
+            struct W;
+            impl WorldView for W {
+                fn block_at(&self, _: [i32; 3]) -> Option<BlockState> {
+                    Some(BlockState::new("minecraft:stone"))
+                }
+                fn is_chunk_loaded(&self, _: litematica_core::position::ChunkPos) -> bool {
+                    true
+                }
+            }
+            sel.capture(&W, "t", "").unwrap().0
+        };
+        let placement = SchematicPlacement::new(&schematic, [0; 3], "t");
+        let placed = placement.build(&schematic);
+        let mut loaded = Loaded { schematic, placement, placed, batches: Vec::new() };
+        loaded.rebuild_batches(|_| Some(0x11_2233));
+        s.placements.push(loaded);
+        let quads = s.ghost_quads([0.0; 3], 100);
+        assert_eq!(quads.len(), 10); // 2 × 6 faces, moins les 2 faces communes
+        assert_eq!(quads[0].1 & 0x00FF_FFFF, 0x11_2233);
+        assert_eq!(s.ghost_quads([0.0; 3], 3).len(), 3);
     }
 
     #[test]
