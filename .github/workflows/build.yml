@@ -25,6 +25,8 @@ jobs:
         with:
           path: ~/.cargo/bin/cargo-sunrise-mod
           key: cargo-sunrise-mod-${{ runner.os }}-v1
+      - name: Dépendances système (udev, ALSA)
+        run: sudo apt-get update && sudo apt-get install -y libudev-dev libasound2-dev
       - name: Installer cargo-sunrise-mod
         run: cargo install --locked --git https://github.com/sunrise-org/sunrise cargo-sunrise-mod
       - name: Épingler la Nightly courante (SDK signé)
