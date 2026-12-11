@@ -32,14 +32,14 @@ struct ClientWorld<'a> {
 
 impl WorldView for ClientWorld<'_> {
     fn block_at(&self, pos: Pos) -> Option<BlockState> {
-        let st = self.host.level_block_state(self.level, pos)?;
+        let st = self.level.block_state(self.host, pos)?;
         Some(parse_state(&self.host.block_state_string(st)?))
     }
 
     /// `chunk_loaded` n'existe que côté serveur : on sonde un bloc à y = 0, valide dans les
     /// dimensions vanilla (une dimension personnalisée sans y = 0 serait vue comme non chargée).
     fn is_chunk_loaded(&self, chunk: ChunkPos) -> bool {
-        self.host.level_block_state(self.level, [chunk.x * 16, 0, chunk.z * 16]).is_some()
+        self.level.block_state(self.host, [chunk.x * 16, 0, chunk.z * 16]).is_some()
     }
 }
 
